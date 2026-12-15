@@ -15,7 +15,7 @@ import org.firstinspires.ftc.teamcode.Init.Robot;
 @Configurable
 public class TLOP extends LinearOpMode {
 
-    public static double INTAKE_POWER = 1.0;
+    public static double INTAKE_POWER = 0.9;
 
     public static double OUTTAKE_KV = 0.00036;
     public static PIDFCoefficients outtakeCoefficients = new PIDFCoefficients(0.006, 0, 0, 0);
@@ -27,7 +27,7 @@ public class TLOP extends LinearOpMode {
     public static double TUNE_STEP = 25.0;
 
     public static double PLUMA_ABIERTA = 0.0;
-    public static double PLUMA_CERRADA = 0.13;
+    public static double PLUMA_CERRADA = 0.12;
 
     private boolean outtakeOn = false;
 
@@ -94,7 +94,6 @@ public class TLOP extends LinearOpMode {
                 plumaPos = PLUMA_CERRADA;
             }
             robot.setPluma(plumaPos);
-            // luz: verde = pluma abierta, rojo = pluma cerrada
             boolean plumaAbierta = plumaPos == PLUMA_ABIERTA;
             robot.setLuz(plumaAbierta ? Robot.LUZ_VERDE : Robot.LUZ_ROJO);
 
