@@ -1,22 +1,23 @@
 package org.firstinspires.ftc.teamcode.Init;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 public class Chassis {
     public static final double SPEED = 1;
 
-    private final DcMotor rightFront, rightRear, leftFront, leftRear;
+    private final DcMotorEx rightFront, rightRear, leftFront, leftRear;
     static Telemetry telemetry;
 
     public Chassis(HardwareMap hardwareMap, Telemetry telemetry) {
         Chassis.telemetry = telemetry;
 
-        rightFront = hardwareMap.get(DcMotor.class, "RF");
-        rightRear  = hardwareMap.get(DcMotor.class, "RB");
-        leftFront  = hardwareMap.get(DcMotor.class, "LF");
-        leftRear   = hardwareMap.get(DcMotor.class, "LB");
+        rightFront = hardwareMap.get(DcMotorEx.class, "RF");
+        rightRear  = hardwareMap.get(DcMotorEx.class, "RB");
+        leftFront  = hardwareMap.get(DcMotorEx.class, "LF");
+        leftRear   = hardwareMap.get(DcMotorEx.class, "LB");
 
         rightFront.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         rightRear.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
@@ -35,9 +36,16 @@ public class Chassis {
     }
 
     public void move2(double forwardPower, double leftPower, double turnPower) {
-        forwardPower = normalizeInput(forwardPower);
-        leftPower = normalizeInput(-leftPower);
-        turnPower = normalizeInput(-turnPower);
+        mover(normalizeInput(forwardPower), normalizeInput(leftPower), normalizeInput(turnPower));
+    }
+
+    /**
+     * Igual que move2 (mismos signos) pero SIN zona muerta, para correcciones chiquitas
+     * como el heading hold, que move2 borraría por ser menores a 0.1.
+     */
+    public void mover(double forwardPower, double leftPower, double turnPower) {
+        leftPower = -leftPower;
+        turnPower = -turnPower;
 
         double rf = -forwardPower + leftPower + turnPower;
         double rr = -forwardPower - leftPower + turnPower;
@@ -49,11 +57,19 @@ public class Chassis {
         maxPower = Math.max(maxPower, Math.abs(lf));
         maxPower = Math.max(maxPower, Math.abs(lr));
 
-        rightFront.setPower((rf / maxPower) * SPEED);
-        rightRear.setPower((rr / maxPower) * SPEED);
-        leftFront.setPower((lf / maxPower) * SPEED);
-        leftRear.setPower((lr / maxPower) * SPEED);
+        ultRf = (rf / maxPower) * SPEED;
+        ultRr = (rr / maxPower) * SPEED;
+        ultLf = (lf / maxPower) * SPEED;
+        ultLr = (lr / maxPower) * SPEED;
+
+        rightFront.setPower(ultRf);
+        rightRear.setPower(ultRr);
+        leftFront.setPower(ultLf);
+        leftRear.setPower(ultLr);
     }
+
+    // Última potencia que move2 le mandó a cada motor (para el freno)
+    private double ultRf, ultRr, ultLf, ultLr;
 
     private double normalizeInput(double value) {
         return (Math.abs(value) < 0.1) ? 0 : value;
@@ -193,6 +209,17 @@ public class Chassis {
         rightRear.setPower(power * SPEED);
         leftFront.setPower(-power * SPEED);
         leftRear.setPower(power * SPEED);
+    }
+
+    /**
+     * Contra-pulso para frenar: le manda a cada motor lo contrario de lo último que move2 le mandó,
+     * multiplicado por "fuerza". Frena las 4 llantas en cualquier dirección y no necesita encoders.
+     */
+    public void contraPulso(double fuerza) {
+        rightFront.setPower(-ultRf * fuerza);
+        rightRear.setPower(-ultRr * fuerza);
+        leftFront.setPower(-ultLf * fuerza);
+        leftRear.setPower(-ultLr * fuerza);
     }
 
     public void stopChassis() {
