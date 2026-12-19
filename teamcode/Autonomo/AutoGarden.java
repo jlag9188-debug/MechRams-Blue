@@ -45,6 +45,13 @@ public class AutoGarden extends LinearOpMode {
     public static double TIMEOUT_DISPARO = 12.0;       // s máximo de todo el disparo
     public static double INTAKE_POWER = 0.9;           // igual que TLOP
 
+    // ===== Disparo rápido del garden (después de regresar y voltear al goal) =====
+    public static boolean DISPARO_GARDEN = true;
+    public static int PELOTAS_GARDEN = 3;
+    public static double ESTABLE_RAPIDO = 0.1;         // s estable entre pelotas (el normal es 0.3)
+    public static double MAX_ALIMENTAR_RAPIDO = 1.0;   // s sin tiro = ya no hay pelotas
+    public static double TIMEOUT_GARDEN = 4.0;         // s máximo, para que alcance a estacionarse
+
     // ===== Recolección en el garden =====
     public static double DISTANCIA_GARDEN = 48.0;      // pulgadas que avanza (1 tile = 24 in)
     public static double POTENCIA_RECOGER = 0.35;      // lento para que el intake alcance a agarrar
@@ -78,7 +85,7 @@ public class AutoGarden extends LinearOpMode {
     public static double ESPERA_ANTES_ESTACIONAR = 1.0; // s quieto antes de empezar
     public static double ESTAC_DIST_1 = 35.0;          // in: después del 1er giro a la derecha
     public static double ESTAC_DIST_2 = 79.0;          // in: después del 2do giro, hasta el ladito del estacionamiento
-    public static double ESTAC_DIST_3 = 11.0;          // in: después del giro a la izquierda, entrando
+    public static double ESTAC_DIST_3 = 11.0;          // in: entrando. Medir: lo justo para que el borde pase la línea + 2 in de margen
     public static double ESTAC_POTENCIA = 0.5;         // avance 1
     public static double ESTAC_POTENCIA_2 = 0.7;       // avance 2 y el último (entrando)
 
@@ -159,16 +166,25 @@ public class AutoGarden extends LinearOpMode {
         avanzar(DISTANCIA_GARDEN, POTENCIA_RECOGER, -GIRO_GRADOS, "Recogiendo garden");
         esperar(ESPERA_FINAL_INTAKE, "Terminando de recoger");
 
-        // 4) Regresar en reversa al punto donde empezó (intake sigue prendido para no soltar pelotas)
+        // 4) Regresar en reversa al punto donde empezó (intake sigue prendido para no soltar pelotas).
+        // Si va a disparar el garden, el outtake se prende desde aquí para que ya esté en
+        // velocidad al voltear (la pluma sigue cerrada, así que no se va ninguna pelota).
+        if (DISPARO_GARDEN) outtakeOn = true;
         regresarA(inicioX, inicioY, POTENCIA_REGRESO, -GIRO_GRADOS, "Regresando en reversa");
         robot.intake.setPower(0);
 
-        // 5) Girar 90° a la izquierda: vuelve a 0° (como empezó)
+        // 5) Girar 90° a la izquierda: vuelve a 0° (como empezó), viendo al goal
         girarA(0, "Giro izquierda");
 
         // Justo después de girar: abre la pluma
         robot.setPluma(TLOP.PLUMA_ABIERTA);
         robot.setLuz(Robot.LUZ_VERDE);
+
+        // 5b) Disparo rápido de las pelotas del garden
+        if (DISPARO_GARDEN) {
+            disparar("Disparo garden", PELOTAS_GARDEN, ESTABLE_RAPIDO,
+                    MAX_ALIMENTAR_RAPIDO, TIMEOUT_GARDEN);
+        }
 
         // 6) Estacionarse con el tiempo que sobra (ahora mira a 0°)
         if (ESTACIONAR) {
@@ -182,6 +198,8 @@ public class AutoGarden extends LinearOpMode {
             // 90° a la izquierda -> mira a -90°, y entra
             girarA(-90, "Estacionar: giro izquierda");
             avanzar(ESTAC_DIST_3, ESTAC_POTENCIA_2, -90, "Estacionar: entrando");
+            // Freno en seco para quedar en la orillita y dejar espacio al otro robot
+            frenar();
         }
 
         robot.stopAll();
@@ -206,30 +224,35 @@ public class AutoGarden extends LinearOpMode {
      * o al llegar a TIMEOUT_DISPARO.
      */
     private void disparar(String nombre) {
+        disparar(nombre, PELOTAS, TIEMPO_ESTABLE, MAX_ALIMENTAR, TIMEOUT_DISPARO);
+    }
+
+    private void disparar(String nombre, int pelotas, double tiempoEstable,
+                          double maxAlimentar, double timeout) {
         robot.chassis.stopChassis();
         outtakeOn = true;
         robot.intake.setPower(0);
 
         ElapsedTime total = new ElapsedTime();
         int tiros = 0;
-        while (opModeIsActive() && tiros < PELOTAS && total.seconds() < TIMEOUT_DISPARO) {
+        while (opModeIsActive() && tiros < pelotas && total.seconds() < timeout) {
             // 1) Esperar a que esté estable en velocidad
-            fase = nombre + " - esperando outtake (" + tiros + "/" + PELOTAS + ")";
+            fase = nombre + " - esperando outtake (" + tiros + "/" + pelotas + ")";
             robot.intake.setPower(0);
             ElapsedTime estable = new ElapsedTime();
-            while (opModeIsActive() && total.seconds() < TIMEOUT_DISPARO
-                    && estable.seconds() < TIEMPO_ESTABLE) {
+            while (opModeIsActive() && total.seconds() < timeout
+                    && estable.seconds() < tiempoEstable) {
                 actualizar();
                 if (robot.outtake.getVelocity() < FLYWHEEL_VELOCITY - TOLERANCIA_VEL) estable.reset();
             }
 
             // 2) Meter UNA pelota hasta que se note el tiro
-            fase = nombre + " - disparando (" + tiros + "/" + PELOTAS + ")";
+            fase = nombre + " - disparando (" + tiros + "/" + pelotas + ")";
             robot.intake.setPower(INTAKE_POWER);
             boolean tiro = false;
             ElapsedTime alimentando = new ElapsedTime();
-            while (opModeIsActive() && total.seconds() < TIMEOUT_DISPARO
-                    && alimentando.seconds() < MAX_ALIMENTAR) {
+            while (opModeIsActive() && total.seconds() < timeout
+                    && alimentando.seconds() < maxAlimentar) {
                 actualizar();
                 if (robot.outtake.getVelocity() < FLYWHEEL_VELOCITY - CAIDA_TIRO) {
                     tiro = true;
