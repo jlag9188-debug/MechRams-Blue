@@ -1,7 +1,10 @@
 package org.firstinspires.ftc.teamcode.Teleop;
 
+
+
 import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.PanelsTelemetry;
+import com.pedropathing.follower.Follower;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -15,6 +18,8 @@ import com.pedropathing.control.PIDFCoefficients;
 import com.pedropathing.control.PIDFController;
 
 import org.firstinspires.ftc.teamcode.Init.Robot;
+import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
+import org.firstinspires.ftc.teamcode.pedroPathing.Tuning;
 
 @TeleOp
 @Configurable
@@ -34,7 +39,7 @@ public class TLOP extends LinearOpMode {
     public static double TUNE_STEP = 25.0;
 
     public static double PLUMA_ABIERTA = 0.0;
-    public static double PLUMA_CERRADA = 0.14;
+    public static double PLUMA_CERRADA = 0.15;
 
 
     // Freno al soltar los sticks (se ajusta en Panels)
@@ -71,6 +76,8 @@ public class TLOP extends LinearOpMode {
 
     private double plumaPos = PLUMA_CERRADA;
 
+    Follower follower;
+
     @Override
     public void runOpMode() {
         Robot robot = new Robot(hardwareMap, telemetry);
@@ -79,6 +86,8 @@ public class TLOP extends LinearOpMode {
         robot.outtake.setDirection(DcMotorSimple.Direction.FORWARD);
         robot.outtake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         robot.outtake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+
+        follower = Constants.createFollower(hardwareMap);
 
         // Pinpoint para el heading hold (no mover el robot en init mientras calibra)
         pinpoint = hardwareMap.tryGet(GoBildaPinpointDriver.class, "pinpoint");
@@ -91,64 +100,27 @@ public class TLOP extends LinearOpMode {
             pinpoint.resetPosAndIMU();
         }
         waitForStart();
+        follower.startTeleopDrive();
         giroTimer.reset();
         robot.pluma.setPosition(0);
         plumaPos = 0;
 
         while (!isStopRequested() && opModeIsActive()) {
-            // Right trigger apretado = modo lento
-            double speed = gamepad1.right_trigger > 0.3 ? VELOCIDAD_LENTA : 1;
 
-            double adelante = zona(gamepad1.left_stick_y);
-            double lado = zona(gamepad1.left_stick_x);
-            double giro = zona(gamepad1.right_stick_x);
-            boolean sticksSueltos = adelante == 0 && lado == 0 && giro == 0;
+            double SlowCoeff = 1 - gamepad1.right_trigger;
+
+            Tuning.follower = follower;
+            double adelante = -gamepad1.left_stick_y*SlowCoeff;
+            double lado = -gamepad1.left_stick_x*SlowCoeff;
+            double giro = -gamepad1.right_stick_x*SlowCoeff;
+            // Right trigger apretado = modo lento
+
+            follower.setTeleOpDrive(adelante,lado,giro);
+            follower.update();
+
+
 
             // Heading hold: si no estás girando con el stick, corrige solo para no rotar
-            double correccion = 0;
-            if (pinpoint != null) {
-                pinpoint.update();
-                double heading = pinpoint.getPosition().getHeading(AngleUnit.DEGREES);
-
-                // Qué tan rápido está rotando (grados/s), para reaccionar antes de que se desvíe
-                double dt = Math.max(loopTimer.seconds(), 0.001);
-                loopTimer.reset();
-                double cambio = heading - headingAnterior;
-                while (cambio > 180) cambio -= 360;
-                while (cambio < -180) cambio += 360;
-                double velGiro = cambio / dt;
-                headingAnterior = heading;
-
-                if (giro != 0) {
-                    giroTimer.reset();
-                } else if (giroTimer.seconds() < HOLD_ESPERA) {
-                    // recién soltaste el giro: deja que se asiente y guarda el nuevo ángulo
-                    headingObjetivo = heading;
-                } else if (HOLD_ACTIVO) {
-                    double error = headingObjetivo - heading;
-                    while (error > 180) error -= 360;
-                    while (error < -180) error += 360;
-                    correccion = (-error * HOLD_KP + velGiro * HOLD_KD) * SIGNO_HOLD
-                            + lado * COMP_LADO;
-                    correccion = Math.max(-HOLD_MAX, Math.min(HOLD_MAX, correccion));
-                }
-            }
-
-            if (sticksSueltos && FRENO_ACTIVO) {
-                // Al soltar: un empujón corto al revés en las 4 llantas y luego BRAKE
-                if (!frenando) {
-                    frenando = true;
-                    frenoTimer.reset();
-                }
-                if (frenoTimer.seconds() < FRENO_TIEMPO) {
-                    robot.chassis.contraPulso(FRENO_FUERZA);
-                } else {
-                    robot.chassis.stopChassis();
-                }
-            } else {
-                frenando = false;
-                robot.chassis.mover(adelante * speed, lado * speed, giro * speed + correccion);
-            }
 
             boolean btnA      = gamepad2.a;
             boolean btnB      = gamepad2.b;
@@ -173,6 +145,7 @@ public class TLOP extends LinearOpMode {
             }
             if (dpadRight){
                 robot.Flor_up();
+
             }
 
             if (bumperDer) outtakeOn = true;
@@ -226,9 +199,7 @@ public class TLOP extends LinearOpMode {
         robot.intake.setPower(0);
     }
 
-    private double zona(double v) {
-        return Math.abs(v) < 0.1 ? 0 : v;
-    }
+
 
     private double clampVel(double v) {
         return Math.max(0, Math.min(v, MAX_MOTOR_VELOCITY));
